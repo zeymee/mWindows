@@ -1,10 +1,7 @@
 #pragma once
 #include "windowTypes.hpp"
-#include <functional>
-
 #include <array>
-#include <type_traits>
-#include <utility>
+#include <windef.h>
 
 class mWindow
 {
@@ -12,6 +9,9 @@ class mWindow
 	MonitorInfo monitorInfo_;
 	WindowHandle windowHandle_;
 	WindowStateInfo windowState_;
+	WindowCursor windowCursor_;
+	HCURSOR currentCursor_{ nullptr };
+
 	std::wstring title_;
 	std::wstring className_;
 	// Layout:
@@ -41,6 +41,10 @@ public:
 	mWindow& operator=(const mWindow&) = delete;
 	bool pullEvents();
 
+
+	void setCursor(const WindowCursor::CursorType& type);
+	void setCursor(HCURSOR cursor);
+	void modifyCursor(const WindowCursor::CursorType& type, const WindowCursor::CustomCursorBytes& customCursor);
 	void setWindowStyle(WindowStateInfo style);
 	WindowTitleError setWindowTitle(const std::wstring& title);
 

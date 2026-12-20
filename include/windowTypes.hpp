@@ -1,13 +1,13 @@
 #pragma once
 #include <Windows.h>
-#include <ShellScalingApi.h>
 
 #include <cstdint>
-#include <memory>
-#include <stdexcept>
 #include <type_traits>
 #include <bitset>
-#include <utility>
+#include <windef.h>
+#include <array>
+#include <vector>
+#include <winuser.h>
 
 enum class MouseState : uint8_t
 {
@@ -102,18 +102,29 @@ enum KeyState : bool
 };
 
 class KeyboardInput
-{
-	std::bitset<256> keyState{};
-
+{	
 public:
+	struct LastKey
+	{
+		uint8_t key{ 0 };
+		uint8_t extra{ 0 };
+	};
+
 	void setKeyState(uint8_t key, KeyState state)
 	{ keyState[key] = (state == KeyState::ePressed); }
+	void setLastKey(const LastKey& key)
+	{ lastKey = key; }
+	void resetLastKey()
+	{ lastKey = {}; }
 
 	std::bitset<256> getKeyState() const
 	{ return keyState; }
+	LastKey getLastKeyPressed() const
+	{ return lastKey; }
 
-	bool isKeyPressed(uint8_t key) const
-	{ return keyState[key]; }
+private:
+	std::bitset<256> keyState{};
+	LastKey lastKey{};
 };
 
 struct UserInput
@@ -152,6 +163,211 @@ struct WindowPos
 		height = (other.height == INT32_MIN) ? height : other.height;
 		posX = (other.posX == INT32_MIN) ? posX : other.posX;
 		posY = (other.posY == INT32_MIN) ? posY : other.posY;
+	}
+};
+
+class WindowCursor
+{
+public:
+	enum class CursorType : uint8_t
+	{
+		eNone = 0,
+		eArrow,
+		eText,
+		eBusy,
+		eCross,
+		eUpArrow,
+		eUpLeftArrow,
+		eUpRightArrow,
+		eHorizontalArrow,
+		eVerticalArrow,
+		eMovingArrow,
+		eForbid,
+		eHand,
+		eAppStarting,
+		eArrowHelp,
+		eArrowPin,
+		eArrowPerson,
+		eCount
+	};
+
+	struct CursorHandle
+	{
+		HCURSOR hCursor{ nullptr };
+		bool owned{ false };
+
+		CursorHandle() = default;
+		CursorHandle(HCURSOR handle, bool isOwned)
+			: hCursor(handle), owned(isOwned) {}
+
+		~CursorHandle()
+		{
+			if (owned && hCursor)
+				DestroyCursor(hCursor);
+		}
+
+		CursorHandle(const CursorHandle&) = delete;
+		CursorHandle& operator=(const CursorHandle&) = delete;
+
+		CursorHandle(CursorHandle&& other) noexcept
+			: hCursor(other.hCursor), owned(other.owned)
+		{
+			other.hCursor = nullptr;
+			other.owned = false;
+		}
+		CursorHandle& operator=(CursorHandle&& other) noexcept
+		{
+			if (this != &other)
+			{
+				if (owned && hCursor)
+					DestroyCursor(hCursor);
+				hCursor = other.hCursor;
+				owned = other.owned;
+				other.hCursor = nullptr;
+				other.owned = false;
+			}
+			return *this;
+		}
+	};
+
+	struct CustomCursorBytes
+	{
+		int32_t width{ 0 };
+		int32_t height{ 0 };
+		int32_t hotSpotX{ 0 };
+		int32_t hotSpotY{ 0 };
+		const uint8_t* pixels{ nullptr }; // RGBA8 (width * height * 4 bytes)
+	};
+
+private:
+	static constexpr size_t SystemCursorCount = static_cast<size_t>(CursorType::eCount);
+	std::array<CursorHandle, SystemCursorCount> systemCursors_{};
+	std::vector<CursorHandle> customCursors_{};
+
+	static HCURSOR createCursorFromBytes(const CustomCursorBytes& desc)
+	{
+		if (desc.width <= 0 || desc.height <= 0 || !desc.pixels)
+			return nullptr;
+
+		BITMAPV5HEADER bi{};
+		bi.bV5Size = sizeof(BITMAPV5HEADER);
+		bi.bV5Width = desc.width;
+		bi.bV5Height = -desc.height; // top-down
+		bi.bV5Planes = 1;
+		bi.bV5BitCount = 32;
+		bi.bV5Compression = BI_BITFIELDS;
+		bi.bV5RedMask   = 0x00FF0000;
+		bi.bV5GreenMask = 0x0000FF00;
+		bi.bV5BlueMask  = 0x000000FF;
+		bi.bV5AlphaMask = 0xFF000000;
+
+		void* bits = nullptr;
+		HDC hdc = GetDC(nullptr);
+		HBITMAP hColor = CreateDIBSection(
+			hdc,
+			reinterpret_cast<const BITMAPINFO*>(&bi),
+			DIB_RGB_COLORS,
+			&bits,
+			nullptr,
+			0
+		);
+		ReleaseDC(nullptr, hdc);
+		if (!hColor || !bits)
+		{
+			if (hColor) DeleteObject(hColor);
+			return nullptr;
+		}
+
+		// RGBA -> BGRA expected by Win32 DIB
+		auto* dst = static_cast<uint8_t*>(bits);
+		const size_t pixelCount = static_cast<size_t>(desc.width) * static_cast<size_t>(desc.height);
+		for (size_t i = 0; i < pixelCount; ++i)
+		{
+			dst[i * 4 + 0] = desc.pixels[i * 4 + 2]; // B
+			dst[i * 4 + 1] = desc.pixels[i * 4 + 1]; // G
+			dst[i * 4 + 2] = desc.pixels[i * 4 + 0]; // R
+			dst[i * 4 + 3] = desc.pixels[i * 4 + 3]; // A
+		}
+
+		HBITMAP hMask = CreateBitmap(desc.width, desc.height, 1, 1, nullptr);
+		if (!hMask)
+		{
+			DeleteObject(hColor);
+			return nullptr;
+		}
+
+		ICONINFO ii{};
+		ii.fIcon = FALSE;
+		ii.xHotspot = static_cast<DWORD>(desc.hotSpotX);
+		ii.yHotspot = static_cast<DWORD>(desc.hotSpotY);
+		ii.hbmMask = hMask;
+		ii.hbmColor = hColor;
+
+		HCURSOR cursor = CreateIconIndirect(&ii);
+		DeleteObject(hMask);
+		DeleteObject(hColor);
+
+		return cursor;
+	}
+
+public:
+	void init()
+	{
+		static const std::array<LPCWSTR, SystemCursorCount> ids{
+			nullptr,         // eNone
+			IDC_ARROW,       // eArrow
+			IDC_IBEAM,       // eText
+			IDC_WAIT,        // eBusy
+			IDC_CROSS,       // eCross
+			IDC_UPARROW,     // eUpArrow
+			IDC_SIZENWSE,    // eUpLeftArrow
+			IDC_SIZENESW,    // eUpRightArrow
+			IDC_SIZEWE,      // eHorizontalArrow
+			IDC_SIZENS,      // eVerticalArrow
+			IDC_SIZEALL,     // eMovingArrow
+			IDC_NO,          // eForbid
+			IDC_HAND,        // eHand
+			IDC_APPSTARTING, // eAppStarting
+			IDC_HELP,        // eArrowHelp
+			IDC_PIN,         // eArrowPin
+			IDC_PERSON       // eArrowPerson
+		};
+
+		for (size_t i = 0; i < SystemCursorCount; ++i)
+			systemCursors_[i] = CursorHandle(ids[i] ? LoadCursorW(nullptr, ids[i]) : nullptr, false);
+	}
+
+	HCURSOR get(CursorType type) const
+	{
+		const auto idx = static_cast<size_t>(type);
+		return (idx < SystemCursorCount) ? systemCursors_[idx].hCursor : nullptr;
+	}
+
+	HCURSOR addCustom(HCURSOR cursor, bool takeOwnership = true)
+	{
+		if (!cursor)
+			return nullptr;
+		customCursors_.emplace_back(cursor, takeOwnership);
+		return cursor;
+	}
+
+	HCURSOR addCustomFromBytes(const CustomCursorBytes& desc)
+	{
+		return addCustom(createCursorFromBytes(desc), true);
+	}
+
+	HCURSOR modifyCursor(CursorType type, const CustomCursorBytes& desc)
+	{
+		const auto idx = static_cast<size_t>(type);
+		if (idx >= SystemCursorCount)
+			return nullptr;
+
+		HCURSOR cursor = createCursorFromBytes(desc);
+		if (!cursor)
+			return nullptr;
+
+		systemCursors_[idx] = CursorHandle(cursor, true);
+		return cursor;
 	}
 };
 

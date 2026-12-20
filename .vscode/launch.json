@@ -3,7 +3,7 @@
     "configurations": [
         {
             "name": "Test (Debug)",
-            "type": "cppvsdbg",
+            "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}\\test\\build\\debug\\Debug\\mWindows_tests.exe",
             "args": [],
@@ -13,7 +13,7 @@
         },
         {
             "name": "Test (Release)",
-            "type": "cppvsdbg",
+            "type": "lldb",
             "request": "launch",
             "program": "${workspaceFolder}\\test\\build\\release\\Release\\mWindows_tests.exe",
             "args": [],

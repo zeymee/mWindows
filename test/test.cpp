@@ -197,6 +197,11 @@ int main()
     runAutomatedTests(window, cbState);
 
     std::cout << "Interactive controls: [F1] Minimize | [F2] Maximize | [F3] Restore | [F4] Toggle Size | [ESC] Close\n";
+    std::cout << "[INPUT TEST] Focus the window and type \"azerty\" in order.\n";
+
+    const std::string expectedSequence = "azerty";
+    std::string typedSequence;
+    bool inputTestDone = false;
 
     std::bitset<256> prevKeys{};
     int32_t lastNonZeroDX{ 0 }, lastNonZeroDY{ 0 };
@@ -208,6 +213,34 @@ int main()
     {
         const auto& input = window.getUserInput();
         const auto keys = input.keyboardInput.getKeyState();
+        const auto lastKey = input.keyboardInput.getLastKeyPressed();
+
+        if (!inputTestDone && lastKey.key != 0)
+        {
+            char ch = static_cast<char>(lastKey.key);
+            if (ch != '\r' && ch != '\n' && ch != 27)
+            {
+                typedSequence.push_back(ch);
+                std::cout << "[INPUT TEST] Got '" << ch << "' (code="
+                          << static_cast<int>(lastKey.key) << ") -> \""
+                          << typedSequence << "\" (" << typedSequence.size()
+                          << "/" << expectedSequence.size() << ")\n";
+
+                if (typedSequence.size() == expectedSequence.size())
+                {
+                    inputTestDone = true;
+                    if (typedSequence == expectedSequence)
+                    {
+                        std::cout << "[OK] Input test passed: got \"" << typedSequence << "\".\n";
+                    }
+                    else
+                    {
+                        std::cerr << "[FAIL] Input test failed: expected \"" << expectedSequence
+                                  << "\", got \"" << typedSequence << "\".\n";
+                    }
+                }
+            }
+        }
 
         auto justPressed = [&](uint8_t vk) {
             return keys[vk] && !prevKeys[vk];
@@ -264,8 +297,11 @@ int main()
             keysStream << L"none";
 
         const auto& winState = window.getWindowState();
+        std::wstring typedW(typedSequence.begin(), typedSequence.end());
         std::wostringstream titleStream;
-        titleStream << L"Keys: [" << keysStream.str() << L"]"
+        titleStream << L"Input: [" << typedW << L"]"
+                    << (inputTestDone ? (typedSequence == expectedSequence ? L" OK" : L" FAIL") : L" (type azerty)")
+                    << L" | Keys: [" << keysStream.str() << L"]"
                     << L" | Mouse dX:" << lastNonZeroDX << L" dY:" << lastNonZeroDY
                     << L" | " << windowStateToString(winState.state)
                     << L" (" << winState.pos.width << L"x" << winState.pos.height << L")";

@@ -1,6 +1,10 @@
 #include "mWindow.hpp"
-#include <vector>
+#include "windowTypes.hpp"
 #include <string>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <winuser.h>
 
 LRESULT mWindow::winEvent(HWND hwnd, UINT umsg, WPARAM wparam, LPARAM lparam)
 {
@@ -167,6 +171,35 @@ LRESULT mWindow::winEvent(HWND hwnd, UINT umsg, WPARAM wparam, LPARAM lparam)
 			}
 		}
 		} break;
+		case WM_CHAR:
+		{
+			KeyboardInput::LastKey lastKey{};
+			if (!((lparam >> 30) & 0b01))
+			{
+				lastKey.key = static_cast<uint8_t>(wparam);
+				userInput_.keyboardInput.setLastKey(lastKey);
+			}
+		} break;
+
+		case WM_SETCURSOR:
+		{
+			HCURSOR cursor = nullptr;
+			switch (LOWORD(lparam))
+			{
+				case HTCLIENT:      cursor = currentCursor_; break;
+				case HTLEFT:
+				case HTRIGHT:       cursor = windowCursor_.get(WindowCursor::CursorType::eHorizontalArrow); break;
+				case HTTOP:
+				case HTBOTTOM:      cursor = windowCursor_.get(WindowCursor::CursorType::eVerticalArrow); break;
+				case HTTOPLEFT:
+				case HTBOTTOMRIGHT: cursor = windowCursor_.get(WindowCursor::CursorType::eUpLeftArrow); break;
+				case HTTOPRIGHT:
+				case HTBOTTOMLEFT:  cursor = windowCursor_.get(WindowCursor::CursorType::eUpRightArrow); break;
+				default:            return DefWindowProc(hwnd, umsg, wparam, lparam);
+			}
+			::SetCursor(cursor);
+			return TRUE;
+		}
 	}
 
     return DefWindowProc(hwnd, umsg, wparam, lparam);
@@ -262,12 +295,15 @@ mWindow::mWindow(uint32_t width, uint32_t height, std::wstring title)
 
 	handle.hInstance = GetModuleHandle(nullptr);
 
+	windowCursor_.init();
+	currentCursor_ = windowCursor_.get(WindowCursor::CursorType::eArrow);
+
 	WNDCLASSEX wcex{};
 	wcex.cbSize = sizeof(WNDCLASSEX);
 	wcex.style = CS_HREDRAW | CS_VREDRAW;
 	wcex.lpfnWndProc = mWindow::winProc;
 	wcex.hInstance = handle.hInstance;
-	wcex.hCursor = LoadCursor(nullptr, IDC_ARROW);
+	wcex.hCursor = nullptr;
 	wcex.lpszClassName = className_.c_str();
 	wcex.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
 	wcex.hIconSm = LoadIcon(nullptr, IDI_APPLICATION);
@@ -348,6 +384,7 @@ bool mWindow::pullEvents()
 {
 	userInput_.mouseInput.resetDelta();
 	userInput_.mouseInput.resetWheelDelta();
+	userInput_.keyboardInput.resetLastKey();
 	
 	MSG msg{};
 	while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
@@ -364,6 +401,29 @@ bool mWindow::pullEvents()
 		userInput_.mouseInput.setPos(cursorPos.x, cursorPos.y);
 	}
 	return true;
+}
+
+void mWindow::setCursor(const WindowCursor::CursorType& type)
+{
+	currentCursor_ = windowCursor_.get(type);
+	::SetCursor(currentCursor_);
+}
+
+void mWindow::setCursor(HCURSOR cursor)
+{
+	currentCursor_ = cursor;
+	::SetCursor(currentCursor_);
+}
+
+void mWindow::modifyCursor(const WindowCursor::CursorType& type, const WindowCursor::CustomCursorBytes& customCursor)
+{
+	HCURSOR prevCursor = windowCursor_.get(type);
+	HCURSOR newCursor = windowCursor_.modifyCursor(type, customCursor);
+	if (newCursor && currentCursor_ == prevCursor)
+	{
+		currentCursor_ = newCursor;
+		::SetCursor(currentCursor_);
+	}
 }
 
 WindowTitleError mWindow::setWindowTitle(const std::wstring& title)

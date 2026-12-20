@@ -10,9 +10,10 @@
                 "${workspaceFolder}\\test",
                 "-B",
                 "${workspaceFolder}\\test\\build\\debug",
-                "-DMWINDOWS_TEST_CONFIGURATION=Debug"
+                "-DMWINDOWS_TEST_CONFIGURATION=Debug",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
             ],
-            "problemMatcher": "$msCompile"
+            "problemMatcher": []
         },
         {
             "label": "CMake: Build Test (Debug)",
@@ -27,7 +28,7 @@
             "dependsOn": "CMake: Configure Test (Debug)",
             "dependsOrder": "sequence",
             "group": "build",
-            "problemMatcher": "$msCompile"
+            "problemMatcher": []
         },
         {
             "label": "CMake: Configure Test (Release)",
@@ -38,9 +39,10 @@
                 "${workspaceFolder}\\test",
                 "-B",
                 "${workspaceFolder}\\test\\build\\release",
-                "-DMWINDOWS_TEST_CONFIGURATION=Release"
+                "-DMWINDOWS_TEST_CONFIGURATION=Release",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
             ],
-            "problemMatcher": "$msCompile"
+            "problemMatcher": []
         },
         {
             "label": "CMake: Build Test (Release)",
@@ -55,7 +57,7 @@
             "dependsOn": "CMake: Configure Test (Release)",
             "dependsOrder": "sequence",
             "group": "build",
-            "problemMatcher": "$msCompile"
+            "problemMatcher": []
         }
     ]
 }
